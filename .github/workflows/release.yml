@@ -1,0 +1,82 @@
+name: Build and Release Me Translate
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+      - name: Configure and Build (MSVC x64)
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build
+          .\build\me_translate_tests.exe
+      - name: Package Artifact
+        run: Copy-Item "build\Me Translate.exe" "Me-Translate-windows-x64.exe"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64
+          path: Me-Translate-windows-x64.exe
+
+  build-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure and Build (Apple Silicon)
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build
+          ./build/me_translate_tests
+      - name: Package DMG
+        run: |
+          hdiutil create -volname "Me Translate" -srcfolder "build/Me Translate.app" -ov -format UDZO Me-Translate-macos-arm64.dmg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-arm64
+          path: Me-Translate-macos-arm64.dmg
+
+  build-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install GTK3 and libcurl
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build pkg-config libgtk-3-dev libcurl4-openssl-dev
+      - name: Configure and Build (Linux x64)
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build
+          ./build/me_translate_tests
+      - name: Package Tarball
+        run: |
+          mkdir -p pkg/me-translate
+          cp build/me-translate pkg/me-translate/
+          cp README.md pkg/me-translate/
+          tar -czf Me-Translate-linux-x64.tar.gz -C pkg me-translate
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-x64
+          path: Me-Translate-linux-x64.tar.gz
+
+  release:
+    needs: [build-windows, build-macos, build-linux]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: artifacts/*
