@@ -23,6 +23,11 @@ A fast, native dark-mode desktop translator for **Windows**, **macOS**, and **Li
 - **Reverse swap & one-click replace** — `⇄` moves output back to Source and reverse-translates; **Replace** pastes directly into your previous app
 - **Customizable shortcuts & updater** — Change hotkeys in Settings on all OSes and check GitHub Releases directly from the app
 
+## Coming Soon
+
+- **Speech-to-Text (STT)** — Speak directly into the app via hotkey and translate your voice in real time
+- **Text-to-Speech (TTS)** — Play back source text and translations with natural voice synthesis
+
 ## Shortcuts
 
 All shortcut keys (`T`, `Q`, `S`) can be customized inside **Settings** without restarting the app.
