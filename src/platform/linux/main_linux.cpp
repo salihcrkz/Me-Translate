@@ -171,6 +171,83 @@ void on_copy_dst(GtkButton*, gpointer data) {
     }
 }
 
+unsigned int parse_key_letter(const char* s, unsigned int fallback) {
+    if (!s || s[0] == '\0') return fallback;
+    char c = s[0];
+    if (c >= 'a' && c <= 'z') return static_cast<unsigned int>(c - 'a' + 'A');
+    if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) return static_cast<unsigned int>(c);
+    return fallback;
+}
+
+void on_open_settings(GtkButton*, gpointer data) {
+    auto* app = static_cast<LinuxApp*>(data);
+    GtkWidget* dlg = gtk_dialog_new_with_buttons(
+        "Me Translate - Settings", GTK_WINDOW(app->window),
+        GTK_DIALOG_MODAL, "Cancel", GTK_RESPONSE_CANCEL, "Save", GTK_RESPONSE_ACCEPT, nullptr);
+
+    GtkWidget* box = gtk_dialog_get_content_area(GTK_DIALOG(dlg));
+    gtk_container_set_border_width(GTK_CONTAINER(box), 12);
+    gtk_box_set_spacing(GTK_BOX(box), 8);
+
+    GtkWidget* key_entry = gtk_entry_new();
+    gtk_entry_set_visibility(GTK_ENTRY(key_entry), FALSE);
+    gtk_entry_set_placeholder_text(GTK_ENTRY(key_entry), "NVIDIA API Key (nvapi-...)");
+    gtk_entry_set_text(GTK_ENTRY(key_entry), app->config.api_key.c_str());
+
+    GtkWidget* hk_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    auto make_hk = [&](unsigned int vk, const char* ph) {
+        GtkWidget* e = gtk_entry_new();
+        gtk_entry_set_max_length(GTK_ENTRY(e), 1);
+        gtk_entry_set_placeholder_text(GTK_ENTRY(e), ph);
+        char b[2] = {static_cast<char>(vk), '\0'};
+        gtk_entry_set_text(GTK_ENTRY(e), b);
+        return e;
+    };
+    GtkWidget* e_tr = make_hk(app->config.hotkey_translate_vk, "Translate (T)");
+    GtkWidget* e_pop = make_hk(app->config.hotkey_popup_vk, "Popup (Q)");
+    GtkWidget* e_swp = make_hk(app->config.hotkey_swap_vk, "Swap (S)");
+    gtk_box_pack_start(GTK_BOX(hk_row), e_tr, TRUE, TRUE, 0);
+    gtk_box_pack_start(GTK_BOX(hk_row), e_pop, TRUE, TRUE, 0);
+    gtk_box_pack_start(GTK_BOX(hk_row), e_swp, TRUE, TRUE, 0);
+
+    gtk_box_pack_start(GTK_BOX(box), gtk_label_new("NVIDIA API Key"), FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(box), key_entry, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(box), gtk_label_new("Shortcuts: Ctrl+Alt+ (Translate / Popup / Swap)"), FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(box), hk_row, FALSE, FALSE, 0);
+    gtk_widget_show_all(dlg);
+
+    if (gtk_dialog_run(GTK_DIALOG(dlg)) == GTK_RESPONSE_ACCEPT) {
+        app->config.api_key = gtk_entry_get_text(GTK_ENTRY(key_entry));
+        app->config.hotkey_translate_vk = parse_key_letter(gtk_entry_get_text(GTK_ENTRY(e_tr)), app->config.hotkey_translate_vk);
+        app->config.hotkey_popup_vk = parse_key_letter(gtk_entry_get_text(GTK_ENTRY(e_pop)), app->config.hotkey_popup_vk);
+        app->config.hotkey_swap_vk = parse_key_letter(gtk_entry_get_text(GTK_ENTRY(e_swp)), app->config.hotkey_swap_vk);
+        mt::save_config(app->config_path, app->config);
+        set_status(app, "Settings saved");
+    }
+    gtk_widget_destroy(dlg);
+}
+
+gboolean on_window_key_press(GtkWidget*, GdkEventKey* ev, gpointer data) {
+    auto* app = static_cast<LinuxApp*>(data);
+    const bool ctrl_alt = (ev->state & GDK_CONTROL_MASK) && (ev->state & GDK_MOD1_MASK);
+    if (ctrl_alt) {
+        guint upper = gdk_keyval_to_upper(ev->keyval);
+        if (upper == app->config.hotkey_swap_vk) {
+            on_swap_clicked(nullptr, app);
+            return TRUE;
+        }
+        if (upper == app->config.hotkey_translate_vk) {
+            start_translation(app);
+            return TRUE;
+        }
+        if (upper == app->config.hotkey_popup_vk) {
+            gtk_window_iconify(GTK_WINDOW(app->window));
+            return TRUE;
+        }
+    }
+    return FALSE;
+}
+
 void on_check_updates(GtkButton*, gpointer data) {
     auto* app = static_cast<LinuxApp*>(data);
     set_status(app, "Checking updates");
@@ -215,6 +292,7 @@ int main(int argc, char* argv[]) {
     gtk_window_set_default_size(GTK_WINDOW(app.window), 540, 420);
     gtk_window_set_keep_above(GTK_WINDOW(app.window), TRUE);
     g_signal_connect(app.window, "destroy", G_CALLBACK(gtk_main_quit), nullptr);
+    g_signal_connect(app.window, "key-press-event", G_CALLBACK(on_window_key_press), &app);
 
     GtkWidget* root = gtk_box_new(GTK_ORIENTATION_VERTICAL, 12);
     gtk_container_set_border_width(GTK_CONTAINER(root), 16);
@@ -236,12 +314,15 @@ int main(int argc, char* argv[]) {
 
     GtkWidget* swap_btn = gtk_button_new_with_label("⇄");
     g_signal_connect(swap_btn, "clicked", G_CALLBACK(on_swap_clicked), &app);
+    GtkWidget* set_btn = gtk_button_new_with_label("Settings");
+    g_signal_connect(set_btn, "clicked", G_CALLBACK(on_open_settings), &app);
     GtkWidget* upd_btn = gtk_button_new_with_label("Update");
     g_signal_connect(upd_btn, "clicked", G_CALLBACK(on_check_updates), &app);
 
     gtk_box_pack_start(GTK_BOX(top), app.src_combo, TRUE, TRUE, 0);
     gtk_box_pack_start(GTK_BOX(top), swap_btn, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(top), app.dst_combo, TRUE, TRUE, 0);
+    gtk_box_pack_start(GTK_BOX(top), set_btn, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(top), upd_btn, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(root), top, FALSE, FALSE, 0);
 

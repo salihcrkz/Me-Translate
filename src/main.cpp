@@ -75,10 +75,12 @@ constexpr int IDC_SET_STREAM = 3004;
 constexpr int IDC_SET_PIVOT = 3005;
 constexpr int IDC_SET_AUTOCOPY = 3006;
 constexpr int IDC_SET_AUTOTYPE = 3007;
-constexpr int IDC_SET_REPO = 3008;
-constexpr int IDC_SET_CHECKUPD = 3009;
-constexpr int IDC_SET_SAVE = 3010;
-constexpr int IDC_SET_CANCEL = 3011;
+constexpr int IDC_SET_HK_TR = 3008;
+constexpr int IDC_SET_HK_POP = 3009;
+constexpr int IDC_SET_HK_SWP = 3010;
+constexpr int IDC_SET_CHECKUPD = 3011;
+constexpr int IDC_SET_SAVE = 3012;
+constexpr int IDC_SET_CANCEL = 3013;
 
 struct StreamTextMsg {
     uint64_t generation;
@@ -789,6 +791,23 @@ LRESULT CALLBACK edit_subclass_proc(
     return DefSubclassProc(hwnd, msg, wp, lp);
 }
 
+bool register_global_hotkeys(AppState* app);
+
+std::wstring vk_to_label(unsigned int vk) {
+    if ((vk >= 'A' && vk <= 'Z') || (vk >= '0' && vk <= '9')) {
+        return std::wstring(1, static_cast<wchar_t>(vk));
+    }
+    return L"T";
+}
+
+unsigned int parse_hotkey_vk(const std::wstring& s, unsigned int fallback) {
+    for (wchar_t c : s) {
+        if (c >= L'a' && c <= L'z') return static_cast<unsigned int>(c - L'a' + L'A');
+        if ((c >= L'A' && c <= L'Z') || (c >= L'0' && c <= L'9')) return static_cast<unsigned int>(c);
+    }
+    return fallback;
+}
+
 void start_update_check(AppState* app, bool interactive) {
     if (!app || !app->hwnd) return;
     if (interactive) set_status(app, L"Checking updates", StatusTone::Busy);
@@ -823,9 +842,17 @@ LRESULT CALLBACK settings_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             mk_edit(mt::utf8_to_wide(app->config.endpoint_url).c_str(),
                     ES_AUTOHSCROLL, 16, 98, 416, 32, IDC_SET_ENDPOINT);
             mk_edit(std::to_wstring(app->config.max_tokens).c_str(),
-                    ES_NUMBER | ES_AUTOHSCROLL, 16, 160, 120, 32, IDC_SET_MAXTOK);
-            mk_edit(mt::utf8_to_wide(app->config.update_repo).c_str(),
-                    ES_AUTOHSCROLL, 152, 160, 280, 32, IDC_SET_REPO);
+                    ES_NUMBER | ES_AUTOHSCROLL, 16, 160, 100, 32, IDC_SET_MAXTOK);
+
+            HWND hk1 = mk_edit(vk_to_label(app->config.hotkey_translate_vk).c_str(),
+                               ES_CENTER | ES_UPPERCASE, 132, 160, 92, 32, IDC_SET_HK_TR);
+            HWND hk2 = mk_edit(vk_to_label(app->config.hotkey_popup_vk).c_str(),
+                               ES_CENTER | ES_UPPERCASE, 236, 160, 92, 32, IDC_SET_HK_POP);
+            HWND hk3 = mk_edit(vk_to_label(app->config.hotkey_swap_vk).c_str(),
+                               ES_CENTER | ES_UPPERCASE, 340, 160, 92, 32, IDC_SET_HK_SWP);
+            SendMessageW(hk1, EM_SETLIMITTEXT, 1, 0);
+            SendMessageW(hk2, EM_SETLIMITTEXT, 1, 0);
+            SendMessageW(hk3, EM_SETLIMITTEXT, 1, 0);
 
             auto place_chk = [&](const wchar_t* label, int y, int id, bool checked) {
                 HWND b = create_dark_button(app, hwnd, label, id, ButtonKind::Checkbox, checked);
@@ -873,10 +900,14 @@ LRESULT CALLBACK settings_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             draw_box(16, 36, 416, 32);
             draw_lbl(L"NIM Endpoint URL", 16, 76, 432);
             draw_box(16, 98, 416, 32);
-            draw_lbl(L"Max Tokens", 16, 138, 140);
-            draw_box(16, 160, 120, 32);
-            draw_lbl(L"GitHub Update Repo (owner/repo)", 152, 138, 432);
-            draw_box(152, 160, 280, 32);
+            draw_lbl(L"Max Tokens", 16, 138, 120);
+            draw_box(16, 160, 100, 32);
+            draw_lbl(L"Ctrl+Alt+ Translate", 132, 138, 228);
+            draw_box(132, 160, 92, 32);
+            draw_lbl(L"Ctrl+Alt+ Popup", 236, 138, 332);
+            draw_box(236, 160, 92, 32);
+            draw_lbl(L"Ctrl+Alt+ Swap", 340, 138, 436);
+            draw_box(340, 160, 92, 32);
 
             SelectObject(hdc, old_f);
             EndPaint(hwnd, &ps);
@@ -916,8 +947,6 @@ LRESULT CALLBACK settings_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 return 0;
             }
             if (id == IDC_SET_CHECKUPD) {
-                app->config.update_repo = mt::wide_to_utf8(get_window_text_w(GetDlgItem(hwnd, IDC_SET_REPO)));
-                mt::save_config(app->config_path, app->config);
                 start_update_check(app, true);
                 return 0;
             }
@@ -925,7 +954,13 @@ LRESULT CALLBACK settings_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 app->config.api_key = mt::wide_to_utf8(get_window_text_w(GetDlgItem(hwnd, IDC_SET_APIKEY)));
                 std::string ep = mt::wide_to_utf8(get_window_text_w(GetDlgItem(hwnd, IDC_SET_ENDPOINT)));
                 if (!ep.empty()) app->config.endpoint_url = ep;
-                app->config.update_repo = mt::wide_to_utf8(get_window_text_w(GetDlgItem(hwnd, IDC_SET_REPO)));
+
+                app->config.hotkey_translate_vk = parse_hotkey_vk(
+                    get_window_text_w(GetDlgItem(hwnd, IDC_SET_HK_TR)), app->config.hotkey_translate_vk);
+                app->config.hotkey_popup_vk = parse_hotkey_vk(
+                    get_window_text_w(GetDlgItem(hwnd, IDC_SET_HK_POP)), app->config.hotkey_popup_vk);
+                app->config.hotkey_swap_vk = parse_hotkey_vk(
+                    get_window_text_w(GetDlgItem(hwnd, IDC_SET_HK_SWP)), app->config.hotkey_swap_vk);
 
                 std::wstring tok_w = get_window_text_w(GetDlgItem(hwnd, IDC_SET_MAXTOK));
                 try {
@@ -944,10 +979,20 @@ LRESULT CALLBACK settings_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 
                 mt::save_config(app->config_path, app->config);
 
+                UnregisterHotKey(app->hwnd, HK_TRANSLATE_SEL);
+                UnregisterHotKey(app->hwnd, HK_OPEN_POPUP);
+                UnregisterHotKey(app->hwnd, HK_SWAP_LANGS);
+                bool hk_ok = register_global_hotkeys(app);
+
+                std::wstring tip = L"Me Translate · Ctrl+Alt+" + vk_to_label(app->config.hotkey_translate_vk);
+                wcscpy_s(app->nid.szTip, tip.c_str());
+                if (app->tray_added) Shell_NotifyIconW(NIM_MODIFY, &app->nid);
+
                 RECT crc{};
                 GetClientRect(app->hwnd, &crc);
                 layout_main_window(app, crc.right, crc.bottom);
-                set_status(app, L"Settings saved", StatusTone::Ready);
+                set_status(app, hk_ok ? L"Settings saved" : L"Saved · hotkey conflict",
+                           hk_ok ? StatusTone::Ready : StatusTone::Error);
                 DestroyWindow(hwnd);
                 return 0;
             }
@@ -994,9 +1039,11 @@ void open_settings_window(AppState* app) {
 
 void show_tray_menu(AppState* app) {
     HMENU menu = CreatePopupMenu();
-    AppendMenuW(menu, MF_STRING, ID_TRAY_OPEN, L"Open Me Translate (Ctrl+Alt+Q)");
+    std::wstring open_lbl = L"Open Me Translate (Ctrl+Alt+" + vk_to_label(app->config.hotkey_popup_vk) + L")";
+    std::wstring swap_lbl = L"Swap Languages (Ctrl+Alt+" + vk_to_label(app->config.hotkey_swap_vk) + L")";
+    AppendMenuW(menu, MF_STRING, ID_TRAY_OPEN, open_lbl.c_str());
     AppendMenuW(menu, MF_STRING, ID_TRAY_CLIPBOARD, L"Translate Clipboard");
-    AppendMenuW(menu, MF_STRING, ID_TRAY_SWAP, L"Swap Languages (Ctrl+Alt+S)");
+    AppendMenuW(menu, MF_STRING, ID_TRAY_SWAP, swap_lbl.c_str());
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING, ID_TRAY_SETTINGS, L"Settings");
     AppendMenuW(menu, MF_STRING, ID_TRAY_UPDATES, L"Check for Updates");

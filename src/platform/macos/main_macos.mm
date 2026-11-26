@@ -30,6 +30,28 @@ void send_cmd_key(CGKeyCode keycode) {
     CFRelease(src);
 }
 
+UInt32 ascii_to_mac_keycode(unsigned int vk) {
+    switch (vk) {
+        case 'A': return kVK_ANSI_A; case 'B': return kVK_ANSI_B; case 'C': return kVK_ANSI_C;
+        case 'D': return kVK_ANSI_D; case 'E': return kVK_ANSI_E; case 'F': return kVK_ANSI_F;
+        case 'G': return kVK_ANSI_G; case 'H': return kVK_ANSI_H; case 'I': return kVK_ANSI_I;
+        case 'J': return kVK_ANSI_J; case 'K': return kVK_ANSI_K; case 'L': return kVK_ANSI_L;
+        case 'M': return kVK_ANSI_M; case 'N': return kVK_ANSI_N; case 'O': return kVK_ANSI_O;
+        case 'P': return kVK_ANSI_P; case 'Q': return kVK_ANSI_Q; case 'R': return kVK_ANSI_R;
+        case 'S': return kVK_ANSI_S; case 'T': return kVK_ANSI_T; case 'U': return kVK_ANSI_U;
+        case 'V': return kVK_ANSI_V; case 'W': return kVK_ANSI_W; case 'X': return kVK_ANSI_X;
+        case 'Y': return kVK_ANSI_Y; case 'Z': return kVK_ANSI_Z;
+        default: return kVK_ANSI_T;
+    }
+}
+
+unsigned int parse_key_char(NSString* s, unsigned int fallback) {
+    if (!s || s.length == 0) return fallback;
+    unichar c = [[s uppercaseString] characterAtIndex:0];
+    if (c >= 'A' && c <= 'Z') return static_cast<unsigned int>(c);
+    return fallback;
+}
+
 } // namespace
 
 @interface MeTranslateAppDelegate : NSObject <NSApplicationDelegate, NSTextViewDelegate> {
@@ -41,6 +63,7 @@ void send_cmd_key(CGKeyCode keycode) {
     NSTextView* outputView;
     NSTextField* statusLabel;
     NSTimer* debounceTimer;
+    EventHotKeyRef hkRefs[3];
 
     std::filesystem::path configPath;
     mt::AppConfig config;
@@ -51,6 +74,7 @@ void send_cmd_key(CGKeyCode keycode) {
 - (void)translateSelection;
 - (void)swapLanguages;
 - (void)startTranslation;
+- (void)openSettings;
 - (void)checkUpdates;
 @end
 
@@ -83,9 +107,10 @@ static OSStatus hotkey_handler(EventHandlerCallRef, EventRef event, void*) {
     statusItem.button.title = @"MT";
 
     NSMenu* menu = [[NSMenu alloc] init];
-    [menu addItemWithTitle:@"Open Me Translate (Cmd+Opt+Q)" action:@selector(menuOpen) keyEquivalent:@""];
-    [menu addItemWithTitle:@"Swap Languages (Cmd+Opt+S)" action:@selector(swapLanguages) keyEquivalent:@""];
+    [menu addItemWithTitle:@"Open Me Translate" action:@selector(menuOpen) keyEquivalent:@""];
+    [menu addItemWithTitle:@"Swap Languages" action:@selector(swapLanguages) keyEquivalent:@""];
     [menu addItem:[NSMenuItem separatorItem]];
+    [menu addItemWithTitle:@"Settings..." action:@selector(openSettings) keyEquivalent:@","];
     [menu addItemWithTitle:@"Check for Updates" action:@selector(checkUpdates) keyEquivalent:@""];
     [menu addItemWithTitle:@"Quit Me Translate" action:@selector(terminate:) keyEquivalent:@"q"];
     statusItem.menu = menu;
@@ -179,16 +204,65 @@ static OSStatus hotkey_handler(EventHandlerCallRef, EventRef event, void*) {
 }
 
 - (void)registerHotkeys {
-    EventTypeSpec spec{kEventClassKeyboard, kEventHotKeyPressed};
-    InstallApplicationEventHandler(&hotkey_handler, 1, &spec, nullptr, nullptr);
-
-    EventHotKeyRef ref{};
+    static BOOL handlerInstalled = NO;
+    if (!handlerInstalled) {
+        EventTypeSpec spec{kEventClassKeyboard, kEventHotKeyPressed};
+        InstallApplicationEventHandler(&hotkey_handler, 1, &spec, nullptr, nullptr);
+        handlerInstalled = YES;
+    }
+    for (int i = 0; i < 3; ++i) {
+        if (hkRefs[i]) {
+            UnregisterEventHotKey(hkRefs[i]);
+            hkRefs[i] = nullptr;
+        }
+    }
     EventHotKeyID id1{'MTRN', 1};
     EventHotKeyID id2{'MTRN', 2};
     EventHotKeyID id3{'MTRN', 3};
-    RegisterEventHotKey(kVK_ANSI_T, cmdKey | optionKey, id1, GetApplicationEventTarget(), 0, &ref);
-    RegisterEventHotKey(kVK_ANSI_Q, cmdKey | optionKey, id2, GetApplicationEventTarget(), 0, &ref);
-    RegisterEventHotKey(kVK_ANSI_S, cmdKey | optionKey, id3, GetApplicationEventTarget(), 0, &ref);
+    RegisterEventHotKey(ascii_to_mac_keycode(config.hotkey_translate_vk), cmdKey | optionKey, id1, GetApplicationEventTarget(), 0, &hkRefs[0]);
+    RegisterEventHotKey(ascii_to_mac_keycode(config.hotkey_popup_vk), cmdKey | optionKey, id2, GetApplicationEventTarget(), 0, &hkRefs[1]);
+    RegisterEventHotKey(ascii_to_mac_keycode(config.hotkey_swap_vk), cmdKey | optionKey, id3, GetApplicationEventTarget(), 0, &hkRefs[2]);
+}
+
+- (void)openSettings {
+    NSAlert* alert = [[NSAlert alloc] init];
+    alert.messageText = @"Me Translate - Settings";
+    alert.informativeText = @"Set your NVIDIA API key and Cmd+Opt shortcut letters (A-Z).";
+    [alert addButtonWithTitle:@"Save"];
+    [alert addButtonWithTitle:@"Cancel"];
+
+    NSView* box = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 320, 110)];
+    NSSecureTextField* keyField = [[NSSecureTextField alloc] initWithFrame:NSMakeRect(0, 82, 320, 24)];
+    keyField.placeholderString = @"NVIDIA API Key (nvapi-...)";
+    keyField.stringValue = [NSString stringWithUTF8String:config.api_key.c_str()];
+
+    NSTextField* trField = [[NSTextField alloc] initWithFrame:NSMakeRect(0, 44, 96, 24)];
+    trField.placeholderString = @"Translate (T)";
+    trField.stringValue = [NSString stringWithFormat:@"%c", static_cast<char>(config.hotkey_translate_vk)];
+
+    NSTextField* popField = [[NSTextField alloc] initWithFrame:NSMakeRect(112, 44, 96, 24)];
+    popField.placeholderString = @"Popup (Q)";
+    popField.stringValue = [NSString stringWithFormat:@"%c", static_cast<char>(config.hotkey_popup_vk)];
+
+    NSTextField* swpField = [[NSTextField alloc] initWithFrame:NSMakeRect(224, 44, 96, 24)];
+    swpField.placeholderString = @"Swap (S)";
+    swpField.stringValue = [NSString stringWithFormat:@"%c", static_cast<char>(config.hotkey_swap_vk)];
+
+    [box addSubview:keyField];
+    [box addSubview:trField];
+    [box addSubview:popField];
+    [box addSubview:swpField];
+    alert.accessoryView = box;
+
+    if ([alert runModal] == NSAlertFirstButtonReturn) {
+        if (keyField.stringValue.UTF8String) config.api_key = keyField.stringValue.UTF8String;
+        config.hotkey_translate_vk = parse_key_char(trField.stringValue, config.hotkey_translate_vk);
+        config.hotkey_popup_vk = parse_key_char(popField.stringValue, config.hotkey_popup_vk);
+        config.hotkey_swap_vk = parse_key_char(swpField.stringValue, config.hotkey_swap_vk);
+        mt::save_config(configPath, config);
+        [self registerHotkeys];
+        statusLabel.stringValue = @"Settings saved";
+    }
 }
 
 - (void)syncPopups {
