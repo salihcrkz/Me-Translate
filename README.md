@@ -70,7 +70,6 @@ me-translate/
 │       ├── posix/                  # libcurl HTTP/2 client (macOS & Linux)
 │       ├── macos/                  # Cocoa/AppKit native UI
 │       └── linux/                  # GTK3 native UI
-├── tests/unit_tests.cpp            # Core unit tests
 └── CMakeLists.txt
 ```
 

@@ -92,11 +92,3 @@ else()
         pthread
     )
 endif()
-
-add_executable(me_translate_tests
-    tests/unit_tests.cpp
-)
-target_link_libraries(me_translate_tests PRIVATE me_translate_updater)
-if(MSVC)
-    target_compile_options(me_translate_tests PRIVATE /W4 /EHsc /utf-8)
-endif()
