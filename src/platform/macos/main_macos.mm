@@ -117,6 +117,7 @@ static OSStatus hotkey_handler(EventHandlerCallRef, EventRef event, void*) {
 
     [self buildPanel];
     [self registerHotkeys];
+    [self menuOpen];
 
     if (config.auto_check_updates && !config.update_repo.empty()) {
         [self checkUpdates];
