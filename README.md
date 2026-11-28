@@ -1,7 +1,7 @@
-# [Me Translate](https://github.com/salihcrkz/Me-Translate-)
+# [Me Translate](https://github.com/salihcrkz/Me-Translate)
 
-[![Release](https://img.shields.io/github/v/release/salihcrkz/Me-Translate-?display_name=tag&style=flat-square&color=84C914&labelColor=181A1D)](https://github.com/salihcrkz/Me-Translate-/releases)
-[![Build](https://img.shields.io/github/actions/workflow/status/salihcrkz/Me-Translate-/release.yml?style=flat-square&label=CI&labelColor=181A1D)](https://github.com/salihcrkz/Me-Translate-/actions)
+[![Release](https://img.shields.io/github/v/release/salihcrkz/Me-Translate?display_name=tag&style=flat-square&color=84C914&labelColor=181A1D)](https://github.com/salihcrkz/Me-Translate/releases)
+[![Build](https://img.shields.io/github/actions/workflow/status/salihcrkz/Me-Translate/release.yml?style=flat-square&label=CI&labelColor=181A1D)](https://github.com/salihcrkz/Me-Translate/actions)
 [![C++20](https://img.shields.io/badge/C%2B%2B-20-181A1D?style=flat-square&logo=cplusplus&logoColor=EAECEF)](#build-from-source)
 [![Platforms](https://img.shields.io/badge/OS-Windows%20%7C%20macOS%20%7C%20Linux-181A1D?style=flat-square)](#build-from-source)
 [![MIT licensed](https://img.shields.io/badge/license-MIT-181A1D?style=flat-square)](./LICENSE)

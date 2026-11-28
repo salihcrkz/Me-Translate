@@ -17,7 +17,7 @@ struct AppConfig {
     bool auto_copy_result{false};
     bool auto_translate_on_type{true};
     int auto_translate_delay_ms{350};
-    std::string update_repo{"salihcrkz/Me-Translate-"};
+    std::string update_repo{"salihcrkz/Me-Translate"};
     bool auto_check_updates{true};
     unsigned int hotkey_translate_vk{'T'};
     unsigned int hotkey_popup_vk{'Q'};
